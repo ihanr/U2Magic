@@ -6,3 +6,5 @@ __pycache__
 webui_config.json
 webui_logs
 
+test_*.py
+output/

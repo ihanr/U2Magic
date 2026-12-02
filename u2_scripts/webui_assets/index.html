@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>U2 自动放魔 · 侧栏控制台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/console.css">
+  <script defer src="/assets/console.js"></script>
+</head>
+<body>
+  <header class="chrome">
+    <div class="brand"><span class="mark">U2</span><div>自动放魔<span class="eyebrow">AUTOMATION / CONSOLE</span></div></div>
+    <div class="row"><span id="processState" class="chip neutral">正在读取状态</span><span id="processPid" class="muted small"></span><button id="startWorker" class="primary" disabled>启动已选功能</button><button id="stopWorker" disabled>全部停止</button></div>
+  </header>
+  <div id="acceptanceNotice" class="acceptance" hidden>本地验收环境 · 示例日志 · 禁止真实施魔与外部 qB 请求</div>
+  <div class="shell">
+    <aside id="sidebar">
+      <span class="eyebrow nav-label">工作空间</span>
+      <nav aria-label="功能导航">
+        <button data-page="overview" aria-current="page">运行总览</button>
+        <button data-page="regular">常规放魔</button>
+        <button data-page="map">地图炮</button>
+        <button data-page="nodes">qB 节点</button>
+        <button data-page="records">放魔记录</button>
+        <button data-page="logs">中文日志</button>
+      </nav>
+      <div class="sidebar-foot"><span>按结果管理任务</span><p class="muted small">两类任务独立启停<br>共用 UC 预算与施魔记录</p><span id="clock" class="muted small"></span></div>
+    </aside>
+    <main id="content" aria-label="当前功能页"><p class="muted">正在读取配置与运行摘要…</p></main>
+  </div>
+  <footer class="savebar"><div><span id="draftState">配置尚未加载</span><span id="message" role="status" aria-live="polite"></span></div><div class="row"><button id="reloadConfig" disabled>重新读取配置</button><button id="saveConfig" class="primary" disabled>保存配置</button></div></footer>
+  <noscript>此控制台需要 JavaScript；启用后可查看配置、日志与运行状态。</noscript>
+</body>
+</html>
