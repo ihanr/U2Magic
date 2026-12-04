@@ -11,14 +11,22 @@ RUN cd /work \
         'BOOT-INF/classes/static/index.html' \
         'BOOT-INF/classes/static/addTorrent.html' \
         'BOOT-INF/classes/com/khc/u2/Service/QbScheduleService.class' \
+        'BOOT-INF/classes/com/khc/u2/Service/U2Service.class' \
+        'BOOT-INF/classes/com/khc/u2/Util/ApiUtil.class' \
+        'BOOT-INF/classes/com/khc/u2/Util/FileDatabase.class' \
         'BOOT-INF/classes/com/khc/u2/Util/QbApiUtil.class' \
+        'BOOT-INF/classes/com/khc/u2/intercptor/TokenInterceptor.class' \
         'BOOT-INF/classes/com/khc/u2/task/AutoAddSchedule.class' >/dev/null \
     && cd /work/overrides \
     && zip /work/app.jar \
         'BOOT-INF/classes/static/index.html' \
         'BOOT-INF/classes/static/addTorrent.html' \
         'BOOT-INF/classes/com/khc/u2/Service/QbScheduleService.class' \
+        'BOOT-INF/classes/com/khc/u2/Service/U2Service.class' \
+        'BOOT-INF/classes/com/khc/u2/Util/ApiUtil.class' \
+        'BOOT-INF/classes/com/khc/u2/Util/FileDatabase.class' \
         'BOOT-INF/classes/com/khc/u2/Util/QbApiUtil.class' \
+        'BOOT-INF/classes/com/khc/u2/intercptor/TokenInterceptor.class' \
         'BOOT-INF/classes/com/khc/u2/task/AutoAddSchedule.class'
 
 FROM kuanghom/u2magic:latest

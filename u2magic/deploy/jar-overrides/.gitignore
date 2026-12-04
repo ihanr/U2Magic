@@ -5,3 +5,7 @@
 !BOOT-INF/classes/com/khc/u2/
 !BOOT-INF/classes/com/khc/u2/Service/
 !BOOT-INF/classes/com/khc/u2/Service/QbScheduleService.class
+!BOOT-INF/classes/com/khc/u2/Service/U2Service.class
+!BOOT-INF/classes/com/khc/u2/Util/ApiUtil.class
+!BOOT-INF/classes/com/khc/u2/Util/FileDatabase.class
+!BOOT-INF/classes/com/khc/u2/intercptor/TokenInterceptor.class

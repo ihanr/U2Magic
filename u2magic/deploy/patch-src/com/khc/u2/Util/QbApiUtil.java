@@ -170,20 +170,24 @@ public class QbApiUtil {
                 .cookie(qbNode.getCookie()).form(form).timeout(10000).execute()) {
             int status = response.getStatus();
             String body = StrUtil.trim(response.body());
-            log.info("添加结果: 状态:{}, 响应结果:{}", status, body);
-            if (status == 200 && ("Ok.".equalsIgnoreCase(body) || "Ok".equalsIgnoreCase(body))) return true;
+            if (status == 200 && ("Ok.".equalsIgnoreCase(body) || "Ok".equalsIgnoreCase(body))) {
+                log.info("添加结果: 状态:{}, 响应结果:Ok.", status);
+                return true;
+            }
             if ((status == 200 || status == 202) && JSONUtil.isTypeJSONObject(body)) {
                 JSONObject result = JSONUtil.parseObj(body);
                 long succeeded = result.getLong("success_count", 0L);
                 long pending = result.getLong("pending_count", 0L);
                 long failed = result.getLong("failure_count", -1L);
                 if (failed == 0 && succeeded >= 0 && pending >= 0 && (succeeded > 0 || pending > 0)) {
+                    log.info("添加结果: 状态:{}, 成功:{}, 待处理:{}", status, succeeded, pending);
                     if (pending > 0) log.info("【{}】QB已接收添加请求，等待下载种子文件", qbNode.getName());
                     return true;
                 }
             }
+            log.info("添加结果: 状态:{}, 响应结果:{}", status, status == 403 ? "Forbidden" : "添加请求未被接受");
         } catch (Exception exception) {
-            log.error("【{}】添加任务失败", qbNode.getName(), exception);
+            log.error("【{}】添加任务失败: {}", qbNode.getName(), exception.getClass().getSimpleName());
         }
         return false;
     }

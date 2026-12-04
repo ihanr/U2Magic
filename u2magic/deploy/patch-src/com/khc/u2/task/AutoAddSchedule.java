@@ -40,6 +40,7 @@ import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.khc.u2.Config.KhcProperties;
 import com.khc.u2.Service.ConfigService;
@@ -58,6 +59,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +85,10 @@ public class AutoAddSchedule {
     private static final String LAST_PROMOTION_ID_KEY = "LastPromotionId";
     private static final String LAST_EXECUTE_TIME_KEY = "LastExecuteTime";
     private static final String PENDING_PROMOTIONS_KEY = "PendingPromotions";
+    private static final int PROMOTION_FEED_SIZE = 30;
+    private static final int PENDING_RETRIES_PER_SCAN = 2;
+    private static final long MIN_RETRY_DELAY_MS = 60_000L;
+    private static final long MAX_RETRY_DELAY_MS = 900_000L;
     public static final long FIVE_MINUTES_MS = 300000L;
 
     /*
@@ -98,45 +105,9 @@ public class AutoAddSchedule {
         log.info("\n========== \u5f00\u59cb\u81ea\u52a8\u626b\u63cfU2\u9b54\u6cd5\u79cd\u5b50\u4fe1\u606f ===========");
         log.info("\u914d\u7f6e\u4fe1\u606f: \n \u79cd\u5b50\u4fe1\u606f: \u6700\u5c0f\u4e0a\u4f20\u500d\u7387:{}, \u6700\u5927\u4e0b\u8f7d\u500d\u7387:{}, \u79cd\u5b50\u5927\u5c0f\u533a\u95f4:[{}GB ~ {}GB], \u6700\u5927\u505a\u79cd\u4eba\u6570:{}, QB\u4efb\u52a1\u6570\u9650\u5236:{}, \u5168\u5c40\u5206\u7c7b\u6700\u5927\u4efb\u52a1\u6570:{}, \u914d\u7f6e\u7684qb\u8282\u70b9: \n{} ", new Object[]{businessProperties.getUpRate(), businessProperties.getDownRate(), NumberUtil.div((double)businessProperties.getTorrentMinSize().longValue(), (float)1.0737418E9f, (int)2), NumberUtil.div((double)businessProperties.getTorrentMaxSize().longValue(), (float)1.0737418E9f, (int)2), businessProperties.getSeeders(), khcProperties.getQbittorrent().getGlobal().getMaxTorrentSizeLimit(), khcProperties.getQbittorrent().getGlobal().getCategoryLimits(), khcProperties.getQbittorrent().getNodes().stream().filter(KhcProperties.QbittorrentProperties.QbNodeProperties::isEnabled).map(qbNodeProperties -> String.format("%s: %s", qbNodeProperties.getName(), qbNodeProperties.getHost())).collect(Collectors.joining("\n"))});
         try {
-            this.retryPendingPromotions(khcProperties);
-            List<PromotionItem> list = this.u2Service.getPromotionItems();
-            if (CollUtil.isEmpty((Collection)list)) {
-                log.info("\u83b7\u53d6\u7684\u9b54\u6cd5\u6e05\u5355\u4e3a\u7a7a\uff01");
-                return;
-            }
-            Long l3 = (Long)this.fileDatabase.get(LAST_PROMOTION_ID_KEY, Long.class);
-            if (ObjUtil.isNull((Object)l3)) {
-                Long l5 = list.get(0).getPromotionId();
-                this.fileDatabase.put(LAST_PROMOTION_ID_KEY, (Object)l5);
-                this.fileDatabase.put(LAST_EXECUTE_TIME_KEY, (Object)l);
-                log.info("\u67e5\u8be2\u4e0d\u5230\u5386\u53f2promotionId, \u8bb0\u5f55\u672c\u6b21promotionId==>{}\uff01 \u672c\u6b21\u6267\u884c\u8df3\u8fc7", (Object)l5);
-                return;
-            }
-            Long l7 = list.get(0).getPromotionId();
-            if (l7 <= l3) {
-                log.info("\u672c\u6b21\u6267\u884c\u6700\u65b0\u7684PromotionId={}, \u4e0a\u6b21\u6700\u540e\u6267\u884c\u7684PromotionId={}, \u65e0\u65b0\u79cd\u5b50\uff0c\u672c\u6b21\u8df3\u8fc7\uff01", (Object)l7, (Object)l3);
-                return;
-            }
-            List<PromotionItem> list2 = list.stream().filter(promotionItem -> promotionItem.getPromotionId() != null && promotionItem.getPromotionId() > l3).sorted(Comparator.comparing(PromotionItem::getPromotionId)).collect(Collectors.toList());
-            Long l8 = l3;
-            for (PromotionItem promotionItem2 : list2) {
-                Boolean handled = this.handlePromotion(khcProperties, promotionItem2);
-                if (handled == null) {
-                    this.rememberPendingPromotion(promotionItem2);
-                    l8 = promotionItem2.getPromotionId();
-                    this.fileDatabase.put(LAST_PROMOTION_ID_KEY, l8);
-                    this.fileDatabase.put(LAST_EXECUTE_TIME_KEY, l);
-                    log.info("promotionId={}, torrentId={} 做种人数未就绪，已加入待重试队列，继续扫描后续新种", promotionItem2.getPromotionId(), promotionItem2.getTorrentId());
-                    continue;
-                }
-                if (!handled) {
-                    log.warn("promotionId={}, torrentId={} \u672c\u6b21\u5904\u7406\u672a\u5b8c\u6210\uff0c\u4fdd\u7559LastPromotionId={}\uff0c\u7b49\u5f85\u4e0b\u8f6e\u91cd\u8bd5", new Object[]{promotionItem2.getPromotionId(), promotionItem2.getTorrentId(), l8});
-                    break;
-                }
-                l8 = promotionItem2.getPromotionId();
-                this.fileDatabase.put(LAST_PROMOTION_ID_KEY, (Object)l8);
-                this.fileDatabase.put(LAST_EXECUTE_TIME_KEY, (Object)l);
-            }
+            Map<Long, JSONObject> pending = this.loadPendingPromotions();
+            this.scanNewPromotions(khcProperties, pending, l);
+            this.retryPendingPromotions(khcProperties, pending);
         }
         catch (Exception exception) {
             log.error("\u4efb\u52a1\u6267\u884c\u5f02\u5e38", (Throwable)exception);
@@ -146,7 +117,65 @@ public class AutoAddSchedule {
         }
     }
 
-    private Boolean handlePromotion(KhcProperties khcProperties, PromotionItem promotionItem) {
+    private void scanNewPromotions(KhcProperties config, Map<Long, JSONObject> pending, long scanStarted) {
+        List<PromotionItem> feed = this.u2Service.getPromotionItems();
+        if (CollUtil.isEmpty(feed)) {
+            log.info("获取的魔法清单为空！");
+            return;
+        }
+        List<PromotionItem> promotions = feed.stream()
+                .filter(item -> item != null && item.getPromotionId() != null)
+                .sorted(Comparator.comparing(PromotionItem::getPromotionId))
+                .toList();
+        if (promotions.isEmpty()) return;
+
+        Long lastId = this.fileDatabase.get(LAST_PROMOTION_ID_KEY, Long.class);
+        long newest = promotions.getLast().getPromotionId();
+        if (lastId == null) {
+            this.fileDatabase.put(LAST_PROMOTION_ID_KEY, newest);
+            this.fileDatabase.put(LAST_EXECUTE_TIME_KEY, scanStarted);
+            log.info("查询不到历史promotionId, 记录本次promotionId==>{}！ 本次执行跳过", newest);
+            return;
+        }
+        if (newest <= lastId) {
+            log.info("本次执行最新的PromotionId={}, 上次最后执行的PromotionId={}, 无新种子，本次跳过！", newest, lastId);
+            return;
+        }
+        if (feed.size() >= PROMOTION_FEED_SIZE && promotions.getFirst().getPromotionId() > lastId) {
+            log.warn("上游魔法列表已满且未包含上次游标 {}，停扫期间可能还有未获取的魔法", lastId);
+        }
+        for (PromotionItem item : promotions) {
+            long id = item.getPromotionId();
+            if (id <= lastId) continue;
+            // A restart between saving the queue and advancing the cursor must not retry twice.
+            if (!pending.containsKey(id) && !this.attemptPromotion(config, item)) {
+                JSONObject entry = JSONUtil.parseObj(item);
+                this.deferPromotion(entry);
+                pending.put(id, entry);
+                this.savePendingPromotions(pending);
+                log.info("promotionId={}, torrentId={} 已加入待重试队列，继续扫描后续新种", id, item.getTorrentId());
+            }
+            this.fileDatabase.put(LAST_PROMOTION_ID_KEY, id);
+            this.fileDatabase.put(LAST_EXECUTE_TIME_KEY, scanStarted);
+            lastId = id;
+        }
+    }
+
+    private boolean attemptPromotion(KhcProperties config, PromotionItem item) {
+        if (this.isExpired(item)) {
+            log.info("promotionId={}, torrentId={} 魔法已过期，跳过", item.getPromotionId(), item.getTorrentId());
+            return true;
+        }
+        try {
+            return this.handlePromotion(config, item);
+        } catch (RuntimeException exception) {
+            log.warn("promotionId={}, torrentId={} 处理失败，等待重试 ({})",
+                    item.getPromotionId(), item.getTorrentId(), exception.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private boolean handlePromotion(KhcProperties khcProperties, PromotionItem promotionItem) {
         long l = promotionItem.getPromotionId();
         TorrentSuccessRecords.TorrentSuccessRecord torrentSuccessRecord = this.torrentXmlUtil.checkTorrentExists(promotionItem.getTorrentId(), null);
         if (Objects.nonNull(torrentSuccessRecord)) {
@@ -175,7 +204,7 @@ public class AutoAddSchedule {
         }
         if (torrentInfo.getTorrentSeeders() == null) {
             log.info("promotionId={}, torrentId={}, torrentName={}, 做种人数未就绪，延后重试", l, promotionItem.getTorrentId(), promotionItem.getTorrentName());
-            return null;
+            return false;
         }
         KhcProperties.BusinessProperties businessProperties = khcProperties.getBusiness();
         if (torrentInfo.getUpRate() < businessProperties.getUpRate() || torrentInfo.getDownRate() > businessProperties.getDownRate()) {
@@ -217,52 +246,56 @@ public class AutoAddSchedule {
         return true;
     }
 
-    private List<PromotionItem> loadPendingPromotions() {
+    private Map<Long, JSONObject> loadPendingPromotions() {
+        Map<Long, JSONObject> pending = new LinkedHashMap<>();
         String json = this.fileDatabase.get(PENDING_PROMOTIONS_KEY, String.class);
-        if (StrUtil.isBlank(json)) {
-            return new ArrayList<PromotionItem>();
+        if (StrUtil.isBlank(json)) return pending;
+        var entries = JSONUtil.parseArray(json);
+        for (int index = 0; index < entries.size(); index++) {
+            JSONObject entry = entries.getJSONObject(index);
+            Long id = entry.getLong("promotionId");
+            if (id == null) throw new IllegalStateException("待重试条目缺少 promotionId");
+            pending.put(id, entry);
         }
-        try {
-            return new ArrayList<PromotionItem>(JSONUtil.toList(JSONUtil.parseArray(json), PromotionItem.class));
-        }
-        catch (Exception exception) {
-            log.warn("待重试种子队列读取失败，本轮不处理历史待重试项", exception);
-            return new ArrayList<PromotionItem>();
-        }
+        return pending;
     }
 
-    private void retryPendingPromotions(KhcProperties khcProperties) {
-        List<PromotionItem> pendingPromotions = this.loadPendingPromotions();
-        List<PromotionItem> remainingPendingPromotions = new ArrayList<PromotionItem>();
-        for (PromotionItem pendingPromotion : pendingPromotions) {
-            if (this.isExpired(pendingPromotion)) {
-                log.info("promotionId={}, torrentId={} 做种人数长期未就绪且魔法已过期，最终跳过", pendingPromotion.getPromotionId(), pendingPromotion.getTorrentId());
+    private void retryPendingPromotions(KhcProperties config, Map<Long, JSONObject> pending) {
+        long now = System.currentTimeMillis();
+        int retries = 0;
+        Iterator<JSONObject> entries = pending.values().iterator();
+        while (entries.hasNext()) {
+            JSONObject entry = entries.next();
+            PromotionItem item = entry.toBean(PromotionItem.class);
+            if (this.isExpired(item)) {
+                log.info("promotionId={}, torrentId={} 待重试魔法已过期，最终跳过", item.getPromotionId(), item.getTorrentId());
+                entries.remove();
+            } else if (retries < PENDING_RETRIES_PER_SCAN && entry.getLong("_retryAt", 0L) <= now) {
+                retries++;
+                if (this.attemptPromotion(config, item)) {
+                    entries.remove();
+                } else {
+                    this.deferPromotion(entry);
+                }
+            } else {
                 continue;
             }
-            Boolean pendingHandled = this.handlePromotion(khcProperties, pendingPromotion);
-            if (pendingHandled == null || !pendingHandled) {
-                remainingPendingPromotions.add(pendingPromotion);
-                log.info("promotionId={}, torrentId={} 待重试种子本轮仍未完成，不阻塞新种扫描", pendingPromotion.getPromotionId(), pendingPromotion.getTorrentId());
-            }
+            this.savePendingPromotions(pending);
         }
-        this.savePendingPromotions(remainingPendingPromotions);
     }
 
-    private void savePendingPromotions(List<PromotionItem> pendingPromotions) {
-        if (CollUtil.isEmpty(pendingPromotions)) {
+    private void savePendingPromotions(Map<Long, JSONObject> pending) {
+        if (pending.isEmpty()) {
             this.fileDatabase.remove(PENDING_PROMOTIONS_KEY);
-            return;
+        } else {
+            this.fileDatabase.put(PENDING_PROMOTIONS_KEY, JSONUtil.toJsonStr(pending.values()));
         }
-        this.fileDatabase.put(PENDING_PROMOTIONS_KEY, JSONUtil.toJsonStr(pendingPromotions));
     }
 
-    private void rememberPendingPromotion(PromotionItem promotionItem) {
-        List<PromotionItem> pendingPromotions = this.loadPendingPromotions();
-        boolean exists = pendingPromotions.stream().anyMatch(item -> Objects.equals(item.getPromotionId(), promotionItem.getPromotionId()));
-        if (!exists) {
-            pendingPromotions.add(promotionItem);
-            this.savePendingPromotions(pendingPromotions);
-        }
+    private void deferPromotion(JSONObject entry) {
+        long delay = Math.min(entry.getLong("_retryDelay", MIN_RETRY_DELAY_MS / 2) * 2, MAX_RETRY_DELAY_MS);
+        entry.set("_retryDelay", delay);
+        entry.set("_retryAt", System.currentTimeMillis() + delay);
     }
 
     private boolean isExpired(PromotionItem promotionItem) {

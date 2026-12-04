@@ -1,6 +1,6 @@
 # U2Magic + u2_scripts
 
-复制下面的 Docker Compose 即可部署，无需克隆仓库：
+复制下面的 Docker Compose 即可部署，无需克隆仓库。在同目录的 `.env` 中设置 `NGINX_PASSWORD` 为自选的登录密码。用户名默认为 `admin`，可用 `NGINX_USERNAME` 修改。
 
 ```yaml
 services:
@@ -18,6 +18,9 @@ services:
   u2magic-logs:
     image: ghcr.io/ihanr/u2magic-logs:20260625
     restart: unless-stopped
+    environment:
+      U2MAGIC_WEB_USERNAME: "${NGINX_USERNAME:-admin}"
+      U2MAGIC_WEB_PASSWORD: "${NGINX_PASSWORD:?Set NGINX_PASSWORD in .env}"
     expose:
       - "18081"
     volumes:
@@ -45,8 +48,8 @@ services:
     image: ghcr.io/ihanr/u2magic-gateway:20260625
     restart: unless-stopped
     environment:
-      NGINX_USERNAME: "admin"
-      NGINX_PASSWORD: "请修改为自己的密码"
+      NGINX_USERNAME: "${NGINX_USERNAME:-admin}"
+      NGINX_PASSWORD: "${NGINX_PASSWORD:?Set NGINX_PASSWORD in .env}"
     depends_on:
       - u2magic
       - u2magic-logs

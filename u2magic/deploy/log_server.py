@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import subprocess
 
 
@@ -18,6 +19,19 @@ AUTH_PASSWORD = os.environ.get("U2MAGIC_WEB_PASSWORD", "")
 AUTH_COOKIE = hashlib.sha256(
     f"{AUTH_USERNAME}:{AUTH_PASSWORD}".encode("utf-8")
 ).hexdigest()
+
+SECRET_FIELDS = re.compile(
+    r"""(\b(?:token|sign[-_]?token|api[-_]?token|passkey|password|sid|qbt_sid_\d+|u2magic_auth)["']?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^&\s,;'"<>\]}]+)""",
+    re.IGNORECASE,
+)
+SECRET_HEADERS = re.compile(
+    r"(\b(?:authorization|cookie|set-cookie)[ \t]*:[ \t]*)(?:Basic[ \t]+|Bearer[ \t]+|[\w.-]+=)[^\r\n]*",
+    re.IGNORECASE,
+)
+
+
+def redact(text: str) -> str:
+    return SECRET_FIELDS.sub(r"\1[REDACTED]", SECRET_HEADERS.sub(r"\1[REDACTED]", text))
 
 
 def tail_lines(path: Path, max_lines: int) -> str:
@@ -74,17 +88,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def is_authenticated(self) -> bool:
         if not AUTH_USERNAME or not AUTH_PASSWORD:
-            return True
+            return False
 
-        authorization = self.headers.get("Authorization", "")
-        if authorization.startswith("Basic "):
+        scheme, _, credentials = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "basic":
             try:
-                decoded = base64.b64decode(authorization[6:]).decode("utf-8")
-                if hmac.compare_digest(
-                    decoded, f"{AUTH_USERNAME}:{AUTH_PASSWORD}"
-                ):
+                decoded = base64.b64decode(credentials, validate=True)
+                if hmac.compare_digest(decoded, f"{AUTH_USERNAME}:{AUTH_PASSWORD}".encode("utf-8")):
                     return True
-            except (ValueError, UnicodeDecodeError):
+            except ValueError:
                 pass
 
         cookies = self.headers.get("Cookie", "")
@@ -93,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             if (
                 separator
                 and name == "U2MAGIC_AUTH"
-                and hmac.compare_digest(value, AUTH_COOKIE)
+                and hmac.compare_digest(value.encode("utf-8"), AUTH_COOKIE.encode("ascii"))
             ):
                 return True
         return False
@@ -149,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         if not text.strip():
             text = docker_logs(lines)
             source = "docker logs u2magic"
-        self.send_json(200, {"path": source, "lines": lines, "text": text})
+        self.send_json(200, {"path": source, "lines": lines, "text": redact(text)})
 
     def log_message(self, fmt: str, *args) -> None:
         return
